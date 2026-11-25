@@ -6,6 +6,7 @@ from triagetool import host
 
 BOUNDARY = ["crossed", "not_crossed", "undocumented"]
 HOLDS = ["yes", "no", "unknown"]
+SAME = ["same_code", "same_mistake", "one_fix"]
 SEVERITY = ["none", "low", "medium", "high", "critical"]
 TURNS = 30
 
@@ -38,8 +39,17 @@ Method:
    A report may bundle several separate claims. Check the one that holds up best. Make every link a fact that
    one claim needs and leave the other claims out of the links, so that a false side claim does not sink a true
    main one. Say in why which other parts fail or were reported before.
-4. Duplicate. Look in others/ for a report of the same flaw in the same code. A different way to exploit one flaw
-   is the same flaw. A way around an earlier fix is a new one. Name the oldest match, preferring a published one.
+4. Similar reports. Look in others/ for every report that overlaps with this one, up to five. Several reports
+   often repeat the same older one, so list each of them. For each, answer three questions from the code with yes,
+   no or unknown.
+   same_code: both reports go through the same piece of code.
+   same_mistake: both blame the same mistake in it. A different way to exploit one mistake is the same mistake. A
+   way around an earlier fix is a new one.
+   one_fix: one fix would close both.
+   note: one sentence on what the two share and where they differ. Write it like headline, with no paths and no
+   function names. The page shows it on the cards of both reports, so write no ids and tell the two apart as
+   "the older one" and "the newer one".
+   Leave out a report when none of the three is a yes.
 5. Severity. Rate how bad this would be if the links you could not settle turned out true. Rate it from the
    attacker's starting position and what they end up with, and from nothing else. The reporter's own rating was
    removed on purpose.
@@ -62,7 +72,7 @@ How to write:
   to a colleague across the table: short everyday sentences, no function names, no variable names, no file paths,
   and a plain word wherever one exists.
 - Paths go in where and nowhere else, as code/path:line. where is null when there is no line to point at, and
-  duplicate_of is null when there is no duplicate.
+  similar is an empty list when nothing overlaps.
 - headline: one sentence, what you found this report comes down to, not what it says. When the claim
   fails, say where: "The report says anyone can upload a file, but uploading needs an admin account." When it holds:
   "Someone who writes a notebook can make the converter save a file outside the output folder on the machine of
@@ -98,7 +108,22 @@ SCHEMA = {
                 "additionalProperties": False,
             },
         },
-        "duplicate_of": {"type": ["string", "null"]},
+        "similar": {
+            "type": "array",
+            "maxItems": 5,
+            "items": {
+                "type": "object",
+                "properties": {
+                    "ghsa": {"type": "string"},
+                    "same_code": {"enum": HOLDS},
+                    "same_mistake": {"enum": HOLDS},
+                    "one_fix": {"enum": HOLDS},
+                    "note": LINE,
+                },
+                "required": ["ghsa", "same_code", "same_mistake", "one_fix", "note"],
+                "additionalProperties": False,
+            },
+        },
         "severity": {"enum": SEVERITY},
         "severity_why": LINE,
         "ask": LINE,
@@ -110,7 +135,7 @@ SCHEMA = {
         "attacker_needs",
         "boundary",
         "links",
-        "duplicate_of",
+        "similar",
         "severity",
         "severity_why",
         "ask",
@@ -123,8 +148,8 @@ AGENT = host.Agent(PROMPT, SCHEMA, model="opus", effort="high", tools="Read,Grep
 def decide(answer: dict) -> str:
     """Whether the report looks real, from the facts the agent committed to. It never picks this itself.
 
-    Being a duplicate is a separate question, answered by duplicate_of. The inbox calls this on stored answers,
-    so a change to these rules shows on the page without analysing anything again.
+    Being a duplicate is a separate question, answered by duplicate_of below. The inbox calls this on stored
+    answers, so a change to these rules shows on the page without analysing anything again.
     """
     holds = [link["holds"] for link in answer["links"]]
     every_fact_holds = len(holds) > 0 and holds.count("yes") == len(holds)
@@ -137,15 +162,54 @@ def decide(answer: dict) -> str:
     return "unsure"
 
 
+def score(match: dict) -> int:
+    """How many of the three questions about a similar report were answered yes."""
+    answers = [match[key] for key in SAME]
+    return answers.count("yes")
+
+
+def similar(answer: dict) -> list[dict]:
+    """The older reports this one overlaps with. A record stored before the list existed names one id or none."""
+    if "similar" in answer:
+        return answer["similar"]
+    if answer["duplicate_of"]:
+        return [
+            {"ghsa": answer["duplicate_of"], "same_code": "yes", "same_mistake": "yes", "one_fix": "yes", "note": ""}
+        ]
+    return []
+
+
+def duplicate_of(answer: dict) -> str | None:
+    """The older report this one probably repeats: the first one with a yes to all three questions."""
+    for match in similar(answer):
+        if score(match) == len(SAME):
+            return match["ghsa"]
+    return None
+
+
 def validate(raw: dict, others: set, code) -> dict:
-    """Check every field of the answer; keep nothing else. others are the ids it may call a duplicate."""
+    """Check every field of the answer; keep nothing else. others are the ids it may list as similar."""
     if raw["boundary"] not in BOUNDARY:
         raise ValueError(f"invalid boundary: {raw['boundary']!r}")
     if raw["severity"] not in SEVERITY:
         raise ValueError(f"invalid severity: {raw['severity']!r}")
-    duplicate_of = raw["duplicate_of"] or None
-    if duplicate_of is not None and duplicate_of not in others:
-        raise ValueError(f"duplicate_of is not an older advisory of this repository: {duplicate_of!r}")
+    matches = []
+    seen = set()
+    for match in raw["similar"]:
+        ghsa = match["ghsa"]
+        if ghsa not in others:
+            raise ValueError(f"similar names a report that is not an older advisory of this repository: {ghsa!r}")
+        kept = {"ghsa": ghsa}
+        for key in SAME:
+            if match[key] not in HOLDS:
+                raise ValueError(f"invalid {key}: {match[key]!r}")
+            kept[key] = match[key]
+        kept["note"] = str(match["note"])[: host.MAX_LINE]
+        if ghsa in seen or score(kept) == 0:
+            continue
+        seen.add(ghsa)
+        matches.append(kept)
+    matches.sort(key=score, reverse=True)
     links = []
     for link in raw["links"]:
         if link["holds"] not in HOLDS:
@@ -165,7 +229,7 @@ def validate(raw: dict, others: set, code) -> dict:
         "attacker_needs": str(raw["attacker_needs"])[: host.MAX_LINE],
         "boundary": raw["boundary"],
         "links": links,
-        "duplicate_of": duplicate_of,
+        "similar": matches,
         "severity": raw["severity"],
         "severity_why": str(raw["severity_why"])[: host.MAX_LINE],
         "ask": str(raw["ask"])[: host.MAX_LINE],

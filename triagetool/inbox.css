@@ -67,6 +67,7 @@ article footer code { margin-left: auto; font-size: 0.8rem; color: #666; }
 .links { list-style: none; padding: 0; margin: 0; }
 .links li { display: flex; gap: 0.6rem; margin-bottom: 0.45rem; }
 .mark { flex: none; width: 1rem; font-weight: 600; }
+.score { flex: none; width: 3.25rem; font-weight: 600; white-space: nowrap; }
 .source a { font-family: ui-monospace, monospace; font-size: 0.75rem; color: #555; overflow-wrap: anywhere; }
 
 .facts { width: 100%; table-layout: fixed; border-collapse: collapse; font-size: 0.85rem; }

@@ -19,7 +19,7 @@ An LLM that reads a long, confident, AI-written report tends to agree with it. S
 | open facts, and one question that would settle them | needs an answer from the reporter |
 | anything else | could not tell |
 
-Whether a report repeats an older advisory is a separate answer. A duplicate still says whether it looks real.
+Whether a report repeats another one is a separate answer. The checker lists up to five other reports that overlap with it. For each one it answers three questions: do both go through the same code, do both blame the same mistake, and would one fix close both. The score is how many of the three are yes. A report with a 3 of 3 goes under "Probably a duplicate", and the card of the older report lists the later ones that repeat it. A duplicate still says whether it looks real.
 
 The checker also rates the severity itself, from the attacker's starting position and what they end up with. The inbox shows it next to the one the reporter picked.
 

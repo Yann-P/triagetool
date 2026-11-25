@@ -37,6 +37,7 @@ BOUNDARY = {
 ZOOMS = {"tldr": "TL;DR", "short": "Short", "medium": "Medium", "full": "Full"}
 STATES = {"triage": "still in triage", "draft": "a draft", "published": "published", "closed": "closed"}
 MARKS = {"yes": "✓", "no": "✗", "unknown": "?"}
+SAME = {"same_code": "Same code", "same_mistake": "Same mistake", "one_fix": "One fix closes both"}
 STYLE = (Path(__file__).parent / "inbox.css").read_text()
 SCRIPT = (Path(__file__).parent / "inbox.js").read_text()
 
@@ -116,7 +117,7 @@ def group(record: dict) -> str:
     """The key of GROUPS a report belongs under."""
     if "verdict" not in record:
         return "todo"
-    if record["verdict"]["duplicate_of"]:
+    if verdict.duplicate_of(record["verdict"]):
         return "duplicate"
     return verdict.decide(record["verdict"])
 
@@ -134,12 +135,17 @@ def facts(advisory: dict, answer: dict | None, advisories: dict) -> str:
     reported = advisory["severity"] or "none"
     if answer is not None:
         rows.append(("Is it real?", REAL[verdict.decide(answer)]))
-        older = advisories.get(answer["duplicate_of"])
-        if older is None:
+        matches = [match for match in verdict.similar(answer) if match["ghsa"] in advisories]
+        if not matches:
             rows.append(("Seen before?", "No"))
         else:
+            best = max(matches, key=verdict.score)
+            older = advisories[best["ghsa"]]
+            word = "In part"
+            if verdict.score(best) == len(SAME):
+                word = "Probably"
             link = external(older["url"], older["ghsa"])
-            rows.append(("Seen before?", f"Yes<br>{link}, {STATES[older['state']]}"))
+            rows.append(("Seen before?", f"{word}<br>{link}, {STATES[older['state']]}"))
         rows.append(("Assessed severity", assessed_severity(answer)))
     rows.append(("Reported severity", escape(reported)))
     reporter = advisory["reporter"]
@@ -226,8 +232,46 @@ def zoomed(texts: dict, advisories: dict) -> str:
     return html
 
 
-def analysis(advisory: dict, record: dict, advisories: dict) -> str:
-    """Below the title: everything that was found, the error, or where the analysis stands."""
+def named_by(in_triage: list) -> dict:
+    """ghsa -> the matches of the later reports that named it, each one now carrying the id of the later report.
+
+    in_triage holds (advisory, record) pairs.
+    """
+    incoming = {}
+    for advisory, record in in_triage:
+        if "verdict" not in record:
+            continue
+        for match in verdict.similar(record["verdict"]):
+            incoming.setdefault(match["ghsa"], []).append({**match, "ghsa": advisory["ghsa"]})
+    return incoming
+
+
+def similar_reports(matches: list, advisories: dict) -> str:
+    """The reports that overlap with a card, closest first. Empty when there are none."""
+    items = ""
+    for match in sorted(matches, key=verdict.score, reverse=True):
+        other = advisories.get(match["ghsa"])
+        if other is None:
+            continue
+        text = f"{external(other['url'], other['ghsa'])}, {STATES[other['state']]}"
+        if match["note"]:
+            text += f". {prose(match['note'], advisories)}"
+        answers = [f"{label} {MARKS[match[key]]}" for key, label in SAME.items()]
+        score = f"{verdict.score(match)} of {len(SAME)}"
+        items += (
+            f"<li><span class='score'>{score}</span>"
+            f"<div>{text}<div class='source quiet'>{' · '.join(answers)}</div></div></li>"
+        )
+    if not items:
+        return ""
+    return section("Similar reports", f"<ul class='links'>{items}</ul>")
+
+
+def analysis(advisory: dict, record: dict, advisories: dict, named: dict) -> str:
+    """Below the title: everything that was found, the error, or where the analysis stands.
+
+    named is what named_by returns.
+    """
     repo = advisory["repo"]
     if "verdict" not in record:
         error = record.get("error") or store.load(repo, "threatmodel").get("error")
@@ -255,17 +299,19 @@ def analysis(advisory: dict, record: dict, advisories: dict) -> str:
             source = code_link(repo, link["where"])
         fact = zoomed({level: parts["facts"][index] for level, parts in by_level.items()}, advisories)
         links += f"<li><span class='mark'>{MARKS[link['holds']]}</span><div>{fact}<div class='source'>{source}</div></div></li>"
+    matches = verdict.similar(answer) + named.get(advisory["ghsa"], [])
     return (
         html
         + section("The report claims", f"<p>{prose(record['claim']['summary'], advisories)}</p>")
         + section("The attacker needs", f"<p>{part('attacker')} {BOUNDARY[answer['boundary']]}</p>")
         + section("What the report needs to be true", f"<ul class='links'>{links}</ul>")
+        + similar_reports(matches, advisories)
         + section("Severity", f"<p>{part('severity')}</p>")
         + security_docs(repo)
     )
 
 
-def card(advisory: dict, record: dict, advisories: dict) -> str:
+def card(advisory: dict, record: dict, advisories: dict, named: dict) -> str:
     searched = f"{advisory['title']} {advisory['repo']} {advisory['reporter']} {advisory['ghsa']}".lower()
     return (
         f"<article id='{advisory['ghsa']}' class='{group(record)}' data-level='medium' "
@@ -273,7 +319,7 @@ def card(advisory: dict, record: dict, advisories: dict) -> str:
         f"data-repo='{escape(advisory['repo'])}' data-search='{escape(searched)}' data-url='{escape(advisory['url'])}'>"
         "<div class='main'>"
         f"<h3>{external(advisory['url'], advisory['title'])}</h3>"
-        f"{analysis(advisory, record, advisories)}"
+        f"{analysis(advisory, record, advisories, named)}"
         f"{actions(advisory, record)}"
         "</div>"
         f"{facts(advisory, record.get('verdict'), advisories)}"
@@ -358,11 +404,12 @@ def inbox() -> str:
         if advisory["state"] == "triage":
             in_triage.append((advisory, store.load(advisory["repo"], advisory["ghsa"])))
     sectioned = sections(in_triage)
+    named = named_by(in_triage)
     body = bar(len(in_triage), advisories)
     if not advisories:
         body += "<p>Nothing here yet. Run: <code>triagetool run repos.txt</code></p>"
     for heading, under in sectioned.items():
-        cards = "".join(card(advisory, record, advisories) for advisory, record in under)
+        cards = "".join(card(advisory, record, advisories, named) for advisory, record in under)
         count_note = f"<span class='quiet'>{len(under)}</span>"
         body += f"<section><h2>{escape(heading)} {count_note}</h2>{cards}</section>"
     body = f"{contents(sectioned)}{zoom()}<main>{body}</main><script>{SCRIPT}</script>"

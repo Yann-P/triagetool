@@ -34,7 +34,8 @@ PROMPT = """You write up the findings of a security investigation for a maintain
 Files:
 - answer.json: what an investigator found when checking a vulnerability report against the code. Its conclusion
   says where the report lands: probably_real, probably_invalid, ask_reporter (one answer from the reporter would
-  settle it) or unsure.
+  settle it) or unsure. Its similar lists the older reports that overlap with this one, and its duplicate_of
+  names the one this report probably repeats, or null.
 - claim.json: what the report claims.
 
 Length: {length}
@@ -116,7 +117,9 @@ def write(level: str, record: dict, base) -> dict:
     """The write-up of one stored record at one level. Like the investigator, it never reads the report."""
     answer = record["verdict"]
     files = {
-        "answer.json": json.dumps({"conclusion": verdict.decide(answer), **answer}, indent=2),
+        "answer.json": json.dumps(
+            {"conclusion": verdict.decide(answer), "duplicate_of": verdict.duplicate_of(answer), **answer}, indent=2
+        ),
         "claim.json": json.dumps(record["claim"], indent=2),
     }
     raw = host.ask(agent(level), files, base)
