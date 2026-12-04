@@ -330,9 +330,9 @@ def card(advisory: dict, record: dict, advisories: dict, named: dict) -> str:
 def bar(count: int, advisories: dict) -> str:
     """The one row that stays at the top: the count, sync, the repository filter, search, and the keys."""
     repos = sorted({advisory["repo"] for advisory in advisories.values() if advisory["state"] == "triage"})
-    options = "<option value=''>Every repository</option>"
+    choices = ""
     for repo in repos:
-        options += f"<option>{escape(repo)}</option>"
+        choices += f"<label><input type='checkbox' value='{escape(repo)}'>{escape(repo)}</label>"
     return (
         "<header>"
         "<div class='bar'>"
@@ -341,7 +341,7 @@ def bar(count: int, advisories: dict) -> str:
         f"<span class='quiet'>{escape(STATUS['text'])}</span>"
         "<a class='quiet' id='reload' href='/' hidden>new results, reload</a>"
         f"{button('/sync', 'Sync', {})}"
-        f"<select id='repo'>{options}</select>"
+        f"<details id='repos'><summary>Every repository</summary><div class='choices'>{choices}</div></details>"
         "<input id='search' type='search' placeholder='Search'>"
         "<button type='button' id='help'>?</button>"
         "</div>"

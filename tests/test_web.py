@@ -47,7 +47,7 @@ def test_card_links_to_github_and_reads_in_plain_words():
 
     assert "<strong>1 in triage</strong>" in html
     assert "<h2>Probably not a vulnerability <span class='quiet'>1</span></h2>" in html
-    assert "<option>acme/app</option>" in html
+    assert "<label><input type='checkbox' value='acme/app'>acme/app</label>" in html
     assert f"data-repo='acme/app' data-search='path traversal in export acme/app mallory {FIRST_ID.lower()}'" in html
     assert f"<a href='https://github.com/acme/app/security/advisories/{FIRST_ID}' target='_blank'" in html
     assert f"href='/{FIRST_ID}'" not in html
@@ -208,7 +208,8 @@ def test_zooming_changes_the_wording_and_never_what_is_shown():
         assert f"<span data-text='{level}'>{level} attacker</span>" in html
         assert f"<span data-text='{level}'>{level} second &lt;fact&gt;</span>" in html
         assert f"<span data-text='{level}'>{level} severity</span>" in html
-    assert "<table class='facts'>" in html and "class='medium'" not in html and "<details" not in html
+    card = html[html.index("<article") : html.index("</article>")]
+    assert "<table class='facts'>" in html and "class='medium'" not in html and "<details" not in card
 
 
 def test_a_level_without_a_write_up_shows_the_investigators_own_words():
@@ -312,6 +313,16 @@ def test_the_page_and_the_list_on_the_left_share_one_order():
     assert headings(html, "<main>", "</main>", "h2") == by_verdict
     link = f"<a class='todo' href='#{THIRD_ID}' title='Report on &lt;acme/api&gt;'>Report on &lt;acme/api&gt;</a>"
     assert link in html
+
+
+def test_the_bar_offers_one_checkbox_for_every_repository_with_reports_in_triage():
+    for repo, ghsa in [("acme-labs/app", FIRST_ID), ("acme/web", SECOND_ID)]:
+        store.save(repo, "advisories", {"advisories": [host.summary(advisory(ghsa))]})
+
+    html = web.inbox()
+    assert html.count("<input type='checkbox'") == 2
+    assert "<label><input type='checkbox' value='acme-labs/app'>acme-labs/app</label>" in html
+    assert "<label><input type='checkbox' value='acme/web'>acme/web</label>" in html
 
 
 def test_reports_are_listed_newest_first():

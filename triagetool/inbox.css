@@ -1,5 +1,7 @@
 body { font-family: system-ui, sans-serif; line-height: 1.5; color: #1c1c1c; margin: 0; }
 main { max-width: 62rem; margin: 0 auto 4rem; padding: 0 1.5rem; }
+/* a rule that sets display would otherwise show again what the search and the repository filter hide */
+[hidden] { display: none !important; }
 
 /* in the margins beside the centered page: the list of reports on the left, the zoom levels on the right.
    Both are grey and plain so that the reports stay the thing you look at. The grey is the lightest that still
@@ -31,9 +33,9 @@ pre { background: #f4f4f4; padding: 0.8rem; border-radius: 6px; overflow-x: auto
 .quiet { color: #666; font-size: 0.85rem; font-weight: normal; }
 
 /* one look for everything that can be clicked or typed in */
-button, select, input { font: inherit; font-size: 0.85rem; padding: 0.3rem 0.6rem; border: 1px solid #8a8a8a; border-radius: 6px; background: white; color: inherit; }
-button { cursor: pointer; }
-button:hover { background: #f1f1f1; }
+button, summary, input:not([type='checkbox']) { font: inherit; font-size: 0.85rem; padding: 0.3rem 0.6rem; border: 1px solid #8a8a8a; border-radius: 6px; background: white; color: inherit; }
+button, summary { cursor: pointer; }
+button:hover, summary:hover { background: #f1f1f1; }
 button:disabled { background: #222; border-color: #222; color: white; cursor: default; }
 
 header { position: sticky; top: 0; z-index: 1; background: white; padding: 0.5rem 0; border-bottom: 1px solid #e4e4e4; }
@@ -43,7 +45,11 @@ header p:empty { display: none; }
 .problem { color: #a11; font-size: 0.85rem; }
 .bar { display: flex; gap: 0.5rem; align-items: center; }
 .bar form { display: contents; }
-.bar input { flex: 1; min-width: 5rem; }
+#search { flex: 1; min-width: 5rem; }
+#repos { position: relative; }
+#repos summary { white-space: nowrap; }
+.choices { position: absolute; top: 100%; left: 0; z-index: 2; max-height: 70vh; overflow-y: auto; margin-top: 0.3rem; padding: 0.75rem; border: 1px solid #e4e4e4; border-radius: 8px; background: white; box-shadow: 0 8px 30px rgba(0, 0, 0, 0.2); font-size: 0.85rem; }
+.choices label { display: block; white-space: nowrap; }
 
 /* a card: the prose in one column of steady width, the facts beside it */
 article { display: grid; grid-template-columns: minmax(0, 1fr) 19rem; column-gap: 2rem; align-items: start; scroll-margin-top: 4rem; border-left: 4px solid #bbb; border-radius: 4px; padding: 1rem 1rem 1rem 1.25rem; margin: 1rem 0; }
