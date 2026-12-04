@@ -12,7 +12,7 @@ VERDICT = {
         {"fact": "The upload is not checked.", "holds": "yes", "where": "code/src/a.py:71-80"},
         {"fact": "Anyone can upload.", "holds": "no", "where": None},
     ],
-    "duplicate_of": None,
+    "similar": [],
     "severity": "low",
     "severity_why": "An admin is needed.",
     "ask": "",
@@ -47,7 +47,7 @@ def test_card_links_to_github_and_reads_in_plain_words():
 
     assert "<strong>1 in triage</strong>" in html
     assert "<h2>Probably not a vulnerability <span class='quiet'>1</span></h2>" in html
-    assert "<option>acme/app</option>" in html
+    assert "<label><input type='checkbox' value='acme/app'>acme/app</label>" in html
     assert f"data-repo='acme/app' data-search='path traversal in export acme/app mallory {FIRST_ID.lower()}'" in html
     assert f"<a href='https://github.com/acme/app/security/advisories/{FIRST_ID}' target='_blank'" in html
     assert f"href='/{FIRST_ID}'" not in html
@@ -68,18 +68,84 @@ def test_card_links_to_github_and_reads_in_plain_words():
     assert f"triagetool chat {FIRST_ID}" in html
 
 
+def match(ghsa, same_code="yes", same_mistake="yes", one_fix="yes", note=""):
+    return {"ghsa": ghsa, "same_code": same_code, "same_mistake": same_mistake, "one_fix": one_fix, "note": note}
+
+
+def github_link(ghsa):
+    return f"<a href='https://github.com/acme/app/security/advisories/{ghsa}' target='_blank' rel='noopener'>{ghsa}</a>"
+
+
+def card_of(html, ghsa):
+    start = html.index(f"<article id='{ghsa}'")
+    return html[start : html.index("</article>", start)]
+
+
 def test_duplicate_links_to_the_older_advisory_on_github():
     save_repo(advisory(FIRST_ID), advisory(SECOND_ID, "published"))
     store.save(
         "acme/app",
         FIRST_ID,
-        {"claim": {"summary": "s"}, "verdict": {**VERDICT, "duplicate_of": SECOND_ID}},
+        {"claim": {"summary": "s"}, "verdict": {**VERDICT, "similar": [match(SECOND_ID)]}},
     )
     html = web.inbox()
     assert "<h2>Probably a duplicate <span class='quiet'>1</span></h2>" in html
-    older = f"<a href='https://github.com/acme/app/security/advisories/{SECOND_ID}' target='_blank' rel='noopener'>"
-    assert f"Yes<br>{older}{SECOND_ID}</a>, published" in html
+    assert f"<th>Seen before?</th><td>Probably<br>{github_link(SECOND_ID)}, published</td>" in html
     assert "<th>Is it real?</th><td>Probably not</td>" in html, "a duplicate still says if it is real"
+    assert f"<span class='score'>3 of 3</span><div>{github_link(SECOND_ID)}, published<div" in html
+    assert "Same code ✓ · Same mistake ✓ · One fix closes both ✓" in html
+
+
+def test_a_record_stored_with_one_duplicate_still_shows_as_a_duplicate():
+    save_repo(advisory(FIRST_ID), advisory(SECOND_ID, "published"))
+    old = {name: value for name, value in VERDICT.items() if name != "similar"}
+    store.save("acme/app", FIRST_ID, {"claim": {"summary": "s"}, "verdict": {**old, "duplicate_of": SECOND_ID}})
+    html = web.inbox()
+    assert "<h2>Probably a duplicate <span class='quiet'>1</span></h2>" in html
+    assert f"<th>Seen before?</th><td>Probably<br>{github_link(SECOND_ID)}, published</td>" in html
+
+    store.save("acme/app", FIRST_ID, {"claim": {"summary": "s"}, "verdict": {**old, "duplicate_of": None}})
+    html = web.inbox()
+    assert "<th>Seen before?</th><td>No</td>" in html and "<h4>Similar reports</h4>" not in html
+
+
+def test_a_report_that_overlaps_in_part_stays_in_its_group_and_lists_the_other():
+    save_repo(advisory(FIRST_ID), advisory(SECOND_ID, "closed"), advisory(THIRD_ID, "published"))
+    similar = [
+        match(SECOND_ID, same_mistake="no", note=f"Both use the <export> page, {SECOND_ID} through another field."),
+        match(THIRD_ID, same_mistake="unknown", one_fix="no"),
+    ]
+    store.save("acme/app", FIRST_ID, {"claim": {"summary": "s"}, "verdict": {**VERDICT, "similar": similar}})
+    html = web.inbox()
+    assert "<h2>Probably not a vulnerability <span class='quiet'>1</span></h2>" in html
+    assert "Probably a duplicate" not in html
+    assert f"<th>Seen before?</th><td>In part<br>{github_link(SECOND_ID)}, closed</td>" in html
+    note = f"Both use the &lt;export&gt; page, {github_link(SECOND_ID)} through another field."
+    assert f"<span class='score'>2 of 3</span><div>{github_link(SECOND_ID)}, closed. {note}<div" in html
+    assert "Same code ✓ · Same mistake ✗ · One fix closes both ✓" in html
+    assert f"<span class='score'>1 of 3</span><div>{github_link(THIRD_ID)}, published<div" in html
+    assert "Same code ✓ · Same mistake ? · One fix closes both ✗" in html
+    assert html.index("2 of 3") < html.index("1 of 3")
+    assert html.index("What the report needs to be true") < html.index("Similar reports") < html.index("<h4>Severity")
+
+
+def test_the_card_of_an_older_report_lists_the_later_ones_that_named_it():
+    older = {**advisory(FIRST_ID), "created_at": "2026-09-01T10:00:00Z"}
+    save_repo(older, advisory(SECOND_ID), advisory(THIRD_ID))
+    store.save("acme/app", FIRST_ID, {"claim": {"summary": "s"}, "verdict": VERDICT})
+    repeats = {**VERDICT, "similar": [match(FIRST_ID, note="The same upload.")]}
+    store.save("acme/app", SECOND_ID, {"claim": {"summary": "s"}, "verdict": repeats})
+    overlaps = {**VERDICT, "similar": [match(FIRST_ID, one_fix="no")]}
+    store.save("acme/app", THIRD_ID, {"claim": {"summary": "s"}, "verdict": overlaps})
+
+    older_card = card_of(web.inbox(), FIRST_ID)
+    assert "<th>Seen before?</th><td>No</td>" in older_card, "the older report repeats nothing itself"
+    assert (
+        f"<span class='score'>3 of 3</span><div>{github_link(SECOND_ID)}, still in triage. The same upload.<div"
+        in older_card
+    )
+    assert f"<span class='score'>2 of 3</span><div>{github_link(THIRD_ID)}, still in triage<div" in older_card
+    assert older_card.index("3 of 3") < older_card.index("2 of 3")
 
 
 def test_unanalysed_report_shows_why():
@@ -142,7 +208,8 @@ def test_zooming_changes_the_wording_and_never_what_is_shown():
         assert f"<span data-text='{level}'>{level} attacker</span>" in html
         assert f"<span data-text='{level}'>{level} second &lt;fact&gt;</span>" in html
         assert f"<span data-text='{level}'>{level} severity</span>" in html
-    assert "<table class='facts'>" in html and "class='medium'" not in html and "<details" not in html
+    card = html[html.index("<article") : html.index("</article>")]
+    assert "<table class='facts'>" in html and "class='medium'" not in html and "<details" not in card
 
 
 def test_a_level_without_a_write_up_shows_the_investigators_own_words():
@@ -246,6 +313,16 @@ def test_the_page_and_the_list_on_the_left_share_one_order():
     assert headings(html, "<main>", "</main>", "h2") == by_verdict
     link = f"<a class='todo' href='#{THIRD_ID}' title='Report on &lt;acme/api&gt;'>Report on &lt;acme/api&gt;</a>"
     assert link in html
+
+
+def test_the_bar_offers_one_checkbox_for_every_repository_with_reports_in_triage():
+    for repo, ghsa in [("acme-labs/app", FIRST_ID), ("acme/web", SECOND_ID)]:
+        store.save(repo, "advisories", {"advisories": [host.summary(advisory(ghsa))]})
+
+    html = web.inbox()
+    assert html.count("<input type='checkbox'") == 2
+    assert "<label><input type='checkbox' value='acme-labs/app'>acme-labs/app</label>" in html
+    assert "<label><input type='checkbox' value='acme/web'>acme/web</label>" in html
 
 
 def test_reports_are_listed_newest_first():

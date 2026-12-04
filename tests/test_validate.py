@@ -30,6 +30,10 @@ def test_claim_stays_small_whatever_the_agent_wrote():
     assert len(kept["places"]) == claim.MAX_PLACES
 
 
+def match(ghsa, same_code="yes", same_mistake="yes", one_fix="yes", note="n"):
+    return {"ghsa": ghsa, "same_code": same_code, "same_mistake": same_mistake, "one_fix": one_fix, "note": note}
+
+
 def answer(holds=("yes", "yes"), **overrides):
     return {
         "headline": "h",
@@ -38,7 +42,7 @@ def answer(holds=("yes", "yes"), **overrides):
         "attacker_needs": "n",
         "boundary": "crossed",
         "links": [{"fact": "f", "holds": held, "where": "code/src/a.py:1"} for held in holds],
-        "duplicate_of": None,
+        "similar": [],
         "severity": "medium",
         "severity_why": "s",
         "ask": "",
@@ -50,7 +54,7 @@ def answer(holds=("yes", "yes"), **overrides):
     ("raw", "expected"),
     [
         (answer(), "probably_real"),
-        (answer(duplicate_of=SECOND_ID), "probably_real"),
+        (answer(similar=[match(SECOND_ID)]), "probably_real"),
         (answer(holds=("yes", "no")), "probably_invalid"),
         (answer(boundary="not_crossed"), "probably_invalid"),
         (answer(boundary="undocumented"), "unsure"),
@@ -65,7 +69,8 @@ def test_verdict_follows_from_the_facts(code, raw, expected):
 @pytest.mark.parametrize(
     "bad",
     [
-        {"duplicate_of": "GHSA-zzzz-zzzz-zzzz"},
+        {"similar": [match("GHSA-zzzz-zzzz-zzzz")]},
+        {"similar": [match(SECOND_ID, same_mistake="maybe")]},
         {"links": [{"fact": "f", "holds": "maybe", "where": None}]},
         {"boundary": "fuzzy"},
         {"severity": "apocalyptic"},
@@ -84,8 +89,33 @@ def test_a_fact_that_points_at_no_real_file_does_not_count_as_checked(code, wher
     assert verdict.decide(checked) == "unsure"
 
 
-def test_an_empty_duplicate_is_no_duplicate(code):
-    assert verdict.validate(answer(duplicate_of=""), {SECOND_ID}, code)["duplicate_of"] is None
+def test_similar_reports_are_kept_once_each_and_closest_first(code):
+    raw = answer(
+        similar=[
+            match(FIRST_ID, same_mistake="no", one_fix="unknown", note="x" * 5000),
+            match(SECOND_ID, same_code="no", same_mistake="unknown", one_fix="no"),
+            match(THIRD_ID),
+            match(FIRST_ID),
+        ]
+    )
+    checked = verdict.validate(raw, {FIRST_ID, SECOND_ID, THIRD_ID}, code)
+    assert [(found["ghsa"], verdict.score(found)) for found in checked["similar"]] == [(THIRD_ID, 3), (FIRST_ID, 1)]
+    assert len(checked["similar"][1]["note"]) == host.MAX_LINE
+    assert verdict.duplicate_of(checked) == THIRD_ID
+    assert "duplicate_of" not in checked
+
+
+def test_a_report_that_only_overlaps_in_part_is_no_duplicate(code):
+    raw = answer(similar=[match(SECOND_ID, one_fix="no")])
+    assert verdict.duplicate_of(verdict.validate(raw, {SECOND_ID}, code)) is None
+    assert verdict.duplicate_of(verdict.validate(answer(), {SECOND_ID}, code)) is None
+
+
+def test_a_record_stored_before_similar_reports_still_names_its_duplicate():
+    old = {"duplicate_of": SECOND_ID}
+    assert verdict.similar(old) == [match(SECOND_ID, note="")]
+    assert verdict.duplicate_of(old) == SECOND_ID
+    assert verdict.similar({"duplicate_of": None}) == []
 
 
 def test_a_report_is_never_compared_with_a_later_report_in_triage():
