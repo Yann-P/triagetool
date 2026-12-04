@@ -1,4 +1,5 @@
-const repo = document.querySelector('#repo');
+const repos = document.querySelector('#repos');
+const repoBoxes = [...repos.querySelectorAll('input')];
 const search = document.querySelector('#search');
 const cards = [...document.querySelectorAll('article')];
 const levelButtons = [...document.querySelectorAll('[data-set-level]')];
@@ -16,10 +17,29 @@ function found(text, word) {
   return true;
 }
 
+function chosenRepos() {
+  return repoBoxes.filter(box => box.checked).map(box => box.value);
+}
+
+function showChosenRepos() {
+  const chosen = chosenRepos();
+  let text = `${chosen.length} repositories`;
+  if (chosen.length === 0) text = 'Every repository';
+  if (chosen.length === 1) text = chosen[0];
+  repos.querySelector('summary').textContent = text;
+}
+
+function onRepoChange() {
+  localStorage.setItem('repos', JSON.stringify(chosenRepos()));
+  showChosenRepos();
+  filter();
+}
+
 function filter() {
   const words = search.value.toLowerCase().split(' ').filter(word => word !== '');
+  const chosen = chosenRepos();
   for (const card of cards) {
-    const wrongRepo = repo.value !== '' && card.dataset.repo !== repo.value;
+    const wrongRepo = chosen.length > 0 && !chosen.includes(card.dataset.repo);
     const everyWordFound = words.every(word => found(card.dataset.search, word));
     card.hidden = wrongRepo || !everyWordFound;
     contentsLink(card).hidden = card.hidden;
@@ -77,7 +97,8 @@ function move(step) {
 }
 
 function onKey(event) {
-  const typing = ['INPUT', 'SELECT'].includes(event.target.tagName);
+  if (event.key === 'Escape') repos.open = false;
+  const typing = event.target.tagName === 'INPUT';
   if (typing) {
     if (event.key === 'Escape') event.target.blur();
     return;
@@ -120,12 +141,19 @@ document.querySelector('#reload').onclick = event => {
   event.preventDefault();
   location.reload();
 };
-repo.onchange = filter;
+for (const box of repoBoxes) box.onchange = onRepoChange;
 search.oninput = filter;
 document.onkeydown = onKey;
+document.onclick = event => {
+  if (!repos.contains(event.target)) repos.open = false;
+};
 for (const card of cards) card.onclick = onCardClick;
 for (const button of levelButtons) button.onclick = () => setLevel(button.dataset.setLevel);
 setLevel(levels.includes(localStorage.getItem('level')) ? localStorage.getItem('level') : 'medium');
+const storedRepos = JSON.parse(localStorage.getItem('repos') || '[]');
+for (const box of repoBoxes) box.checked = storedRepos.includes(box.value);
+showChosenRepos();
+filter();
 // the address names a report: on opening the page, and each time a link in the list on the left is followed
 function selectFromAddress() {
   const linked = document.getElementById(location.hash.slice(1));

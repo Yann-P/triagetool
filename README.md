@@ -63,7 +63,7 @@ triagetool run repos.txt
 
 `run` also tries again what failed before, and `--force` redoes everything.
 
-`serve` shows the inbox at http://localhost:8000/. Reports are grouped by verdict. In the left margin, a quiet list names every report under the same headings and in the same order, and a click there jumps to it. In the right margin are the zoom levels. The address in the browser remembers the report you are on. The bar at the top filters reports by repository and searches titles, repositories, reporters and ids. The search forgives missing letters, so `nbfrmt` finds `nbformat`.
+`serve` shows the inbox at http://localhost:8000/. Reports are grouped by verdict. In the left margin, a quiet list names every report under the same headings and in the same order, and a click there jumps to it. In the right margin are the zoom levels. The address in the browser remembers the report you are on. In the bar at the top you can tick the repositories you want to see, several at once, and the page remembers them the next time you open it. The bar also searches titles, repositories, reporters and ids. The search forgives missing letters, so `nbfrmt` finds `nbformat`.
 
 Every report always shows all of its parts: what it comes down to, a box of facts beside it (whether it looks real, whether it was seen before and what became of that older advisory, the assessed and the reported severity, who reported it and what became of their earlier reports), the claim, what the attacker needs, each checked fact with a link to the line of code, the reason for the severity, and what the repository's security docs fail to say.
 
