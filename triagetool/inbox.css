@@ -1,5 +1,7 @@
 body { font-family: system-ui, sans-serif; line-height: 1.5; color: #1c1c1c; margin: 0; }
 main { max-width: 62rem; margin: 0 auto 4rem; padding: 0 1.5rem; }
+/* a rule that sets display would otherwise show again what the search and the repository filter hide */
+[hidden] { display: none !important; }
 
 /* in the margins beside the centered page: the list of reports on the left, the zoom levels on the right.
    Both are grey and plain so that the reports stay the thing you look at. The grey is the lightest that still
